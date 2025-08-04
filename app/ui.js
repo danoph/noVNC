@@ -22,6 +22,35 @@ const PAGE_TITLE = "noVNC";
 
 const LINGUAS = ["cs", "de", "el", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt_BR", "ru", "sv", "tr", "zh_CN", "zh_TW"];
 
+// Utility function to copy text to clipboard
+function copyTextToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        // Use the modern Clipboard API
+        navigator.clipboard.writeText(text).then(() => {
+            Log.Debug("Text copied to clipboard using Clipboard API");
+        }).catch(err => {
+            Log.Error("Failed to copy text to clipboard: " + err);
+        });
+    } else {
+        // Fallback for older browsers or non-secure contexts
+        const textArea = document.createElement("textarea");
+        textArea.value = text;
+        textArea.style.position = "fixed";
+        textArea.style.left = "-999999px";
+        textArea.style.top = "-999999px";
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        try {
+            document.execCommand('copy');
+            Log.Debug("Text copied to clipboard using execCommand");
+        } catch (err) {
+            Log.Error("Failed to copy text to clipboard: " + err);
+        }
+        document.body.removeChild(textArea);
+    }
+}
+
 const UI = {
 
     customSettings: {},
@@ -340,6 +369,8 @@ const UI = {
             .addEventListener('click', UI.toggleClipboardPanel);
         document.getElementById("noVNC_clipboard_text")
             .addEventListener('change', UI.clipboardSend);
+        document.getElementById("noVNC_clipboard_clear_button")
+            .addEventListener('click', UI.clipboardClear);
     },
 
     // Add a call to save settings when the element changes,
@@ -997,7 +1028,16 @@ const UI = {
     clipboardReceive(e) {
         Log.Debug(">> UI.clipboardReceive: " + e.detail.text.substr(0, 40) + "...");
         document.getElementById('noVNC_clipboard_text').value = e.detail.text;
+        
+        // Copy text to user's clipboard
+        copyTextToClipboard(e.detail.text);
+        
         Log.Debug("<< UI.clipboardReceive");
+    },
+
+    clipboardClear() {
+        document.getElementById('noVNC_clipboard_text').value = "";
+        UI.rfb.clipboardPasteFrom("");
     },
 
     clipboardSend() {
@@ -1103,6 +1143,23 @@ const UI = {
         UI.rfb.showDotCursor = UI.getSetting('show_dot');
 
         UI.updateViewOnly(); // requires UI.rfb
+
+        // This copies data from the clients machine, to the remote machine
+        window.addEventListener("focus", e => {
+            try {
+                navigator.clipboard.readText().then(e => {
+                    writeToClipboard(e)
+                }).catch(e => {
+                    console.log("Something went wrong while accessing clipboard", e)
+                })
+            } catch (err) {
+                console.log("Copy/paste not supported in your browser")
+            }
+        })
+
+        function writeToClipboard(e) {
+            UI.rfb.clipboardPasteFrom(e)
+        }
     },
 
     disconnect() {
