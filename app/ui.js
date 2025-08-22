@@ -1144,22 +1144,90 @@ const UI = {
 
         UI.updateViewOnly(); // requires UI.rfb
 
-        // This copies data from the clients machine, to the remote machine
-        window.addEventListener("focus", e => {
-            try {
-                navigator.clipboard.readText().then(e => {
-                    writeToClipboard(e)
-                }).catch(e => {
-                    console.log("Something went wrong while accessing clipboard", e)
-                })
-            } catch (err) {
-                console.log("Copy/paste not supported in your browser")
+        // Enable automatic clipboard sync with proper iframe permissions
+        // This works when the iframe has clipboard-read and clipboard-write permissions
+        if (window.isSecureContext && navigator.clipboard) {
+            // Check if we have clipboard permissions (works in iframes with proper allow attribute)
+            const hasClipboardPermissions = isInIframe() || 
+                (window.navigator.permissions && 
+                 window.navigator.permissions.query({name: 'clipboard-read'}));
+            
+            if (hasClipboardPermissions) {
+                // Automatic sync on focus (like TryHackMe)
+                window.addEventListener("focus", e => {
+                    try {
+                        navigator.clipboard.readText().then(text => {
+                            if (text && text.trim()) {
+                                UI.rfb.clipboardPasteFrom(text);
+                                Log.Debug("Auto-synced clipboard from local to remote");
+                            }
+                        }).catch(err => {
+                            // Silently fail - this is expected in some contexts
+                            Log.Debug("Clipboard read failed (expected in some contexts): " + err);
+                        });
+                    } catch (err) {
+                        Log.Debug("Clipboard API not available: " + err);
+                    }
+                });
+                
+                // Also sync on user interaction in iframe contexts
+                if (isInIframe()) {
+                    document.addEventListener("click", e => {
+                        // Only sync if user clicked inside the VNC container
+                        if (e.target.closest('#noVNC_container')) {
+                            setTimeout(() => {
+                                try {
+                                    navigator.clipboard.readText().then(text => {
+                                        if (text && text.trim()) {
+                                            UI.rfb.clipboardPasteFrom(text);
+                                            Log.Debug("Click-synced clipboard from local to remote");
+                                        }
+                                    }).catch(err => {
+                                        // Silently fail
+                                        Log.Debug("Clipboard read failed on click: " + err);
+                                    });
+                                } catch (err) {
+                                    Log.Debug("Clipboard API not available on click: " + err);
+                                }
+                            }, 100); // Small delay to ensure focus is established
+                        }
+                    });
+                }
+            } else {
+                Log.Debug("Clipboard permissions not available - manual sync only");
             }
-        })
-
-        function writeToClipboard(e) {
-            UI.rfb.clipboardPasteFrom(e)
         }
+        
+        // Intercept Cmd+V and Ctrl+V to paste clipboard content directly into VM
+        document.addEventListener('keydown', function(e) {
+            // Check for Cmd+V (Mac) or Ctrl+V (Windows/Linux)
+            if ((e.metaKey || e.ctrlKey) && e.key === 'v') {
+                // Only intercept if we're connected and the VNC container has focus
+                if (UI.connected && document.activeElement.closest('#noVNC_container')) {
+                    e.preventDefault(); // Prevent browser's default paste behavior
+                    e.stopPropagation(); // Stop event from bubbling up
+                    
+                    // Read clipboard and paste into VM
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.readText()
+                            .then(text => {
+                                if (text && text.trim()) {
+                                    UI.rfb.clipboardPasteFrom(text);
+                                    Log.Debug("Cmd+V/Ctrl+V pasted clipboard content into VM");
+                                }
+                            })
+                            .catch(err => {
+                                Log.Debug("Failed to read clipboard on Cmd+V: " + err);
+                                // Fallback: try to use the clipboard textarea if available
+                                const clipboardText = document.getElementById('noVNC_clipboard_text');
+                                if (clipboardText && clipboardText.value) {
+                                    UI.rfb.clipboardPasteFrom(clipboardText.value);
+                                }
+                            });
+                    }
+                }
+            }
+        });
     },
 
     disconnect() {
