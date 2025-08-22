@@ -51,6 +51,15 @@ function copyTextToClipboard(text) {
     }
 }
 
+// Check if we're running in an iframe (like TryHackMe)
+function isInIframe() {
+    try {
+        return window !== window.top;
+    } catch (e) {
+        return true;
+    }
+}
+
 const UI = {
 
     customSettings: {},
